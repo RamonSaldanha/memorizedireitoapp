@@ -17,8 +17,8 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Book, BookOpenCheck, Check, Lock, RotateCcw, Timer } from 'lucide-react-native';
-import { trailApi, type TrailExamState, type TrailGroup, type TrailSection } from '../../api/trail';
+import { Book, BookOpenCheck, Check, Lock, NotebookPen, RotateCcw, Timer } from 'lucide-react-native';
+import { trailApi, type TrailExamState, type TrailGroup, type TrailSection, type TrailSectionFichamento } from '../../api/trail';
 import { AppHeader } from '../../components/layout/AppHeader';
 import { WelcomeOfferBanner } from '../../components/WelcomeOfferBanner';
 import { GameButton } from '../../components/ui/GameButton';
@@ -66,6 +66,19 @@ function examText(exam: TrailExamState) {
       return 'Ainda não há questões para os dispositivos desta etapa.';
     default:
       return `${plural(exam.questions, 'questão', 'questões')} que você já viu nos desafios desta etapa e ${examTime(exam.seconds)} para ir o mais longe que conseguir. Cada acerto vale ${exam.xp_per_correct} XP e errar não tira nada.`;
+  }
+}
+
+function fichamentoText(f: TrailSectionFichamento) {
+  switch (f.state) {
+    case 'locked':
+      return 'Cada fase de lei seca desta etapa libera aqui um fichamento: um resumo curto e duas anotações com as suas palavras. Conclua uma fase para começar.';
+    case 'complete':
+      return `Você fez ${f.total === 1 ? 'o fichamento' : `os ${f.total} fichamentos`} desta etapa.`;
+    case 'caught_up':
+      return 'Você está em dia. O próximo fichamento abre quando você concluir outra fase de lei seca desta etapa.';
+    default:
+      return `${plural(f.released - f.done, 'fichamento liberado', 'fichamentos liberados')} pelas fases de lei seca desta etapa. Leia um resumo curto e escreva com as suas palavras o que aprendeu.`;
   }
 }
 
@@ -136,11 +149,24 @@ export function TrailMapScreen() {
       return section.groups.length > 0 ? [{ index, section, exam: section.exam, ...examPlacement(points[index], points[index + 1], index) }] : [];
     });
 
+    // Fichamento: uma bolinha por etapa, na paralela do segundo quadrado (numa etapa de 2
+    // quadrados, do primeiro; a do último é a do Dia da prova), sem caminho. Só na etapa que tem
+    // fichamento publicado.
+    offset = 0;
+    const fichamentos = sections.flatMap((section) => {
+      const start = offset;
+      offset += section.groups.length;
+      if (section.groups.length < 2 || !section.fichamento) return [];
+      const index = section.groups.length >= 3 ? start + 1 : start;
+      return [{ index, section, fichamento: section.fichamento, point: examPlacement(points[index], points[index + 1], index).point }];
+    });
+
     const lastBelow = count > 0 && last % 2 === 0 && exams.some((e) => e.index === last);
 
     return {
       points: points.slice(0, count),
       exams,
+      fichamentos,
       height: unit * 3 + Math.max(0, count - 1) * unit * ROW_STEP + (lastBelow ? unit * 0.9 : 0),
       connectors: points.slice(0, Math.max(0, count - 1)).map((point, i) => ({
         d: connector(point, points[i + 1], i),
@@ -212,6 +238,7 @@ export function TrailMapScreen() {
   /* ===== Abrir passos ===== */
   const [openGroupId, setOpenGroupId] = useState<number | null>(null);
   const [openExam, setOpenExam] = useState<number | null>(null);
+  const [openFichamento, setOpenFichamento] = useState<number | null>(null);
 
   // Quem decide se há energia é o servidor (a recarga é por hora e a revisão abre sem
   // energia): sem ela, a fase e o desafio respondem `no_energy` e a tela vai para NoEnergy.
@@ -355,6 +382,7 @@ export function TrailMapScreen() {
                       edge={colors.green[700]}
                       onPress={() => {
                         setOpenExam(null);
+                        setOpenFichamento(null);
                         setOpenGroupId(openGroupId === group.id ? null : group.id);
                       }}
                       label={group.challenge.state === 'available' ? 'Fases concluídas, desafio por fazer' : 'Fases concluídas'}
@@ -405,10 +433,72 @@ export function TrailMapScreen() {
                     label={`Dia da prova da etapa ${ex.section.number}`}
                     onPress={() => {
                       setOpenGroupId(null);
+                      setOpenFichamento(null);
                       setOpenExam(openExam === ex.index ? null : ex.index);
                     }}
                   >
                     <Timer size={nodeSize * 0.4} color={tone.icon} strokeWidth={2.5} />
+                  </Node>
+                );
+              })}
+
+              {/* Fichamento: bolinha na paralela, sem caminho, com os fichamentos das fases de lei seca da etapa */}
+              {trail.fichamentos.map((fi) => {
+                const f = fi.fichamento;
+                const tone =
+                  f.state === 'complete'
+                    ? { face: colors.green[500], edge: colors.green[700], icon: '#fff' }
+                    : f.state === 'locked'
+                      ? {
+                          face: isDark ? colors.gray[700] : colors.gray[200],
+                          edge: isDark ? colors.gray[800] : colors.gray[300],
+                          icon: isDark ? colors.gray[500] : colors.gray[400],
+                        }
+                      : { face: colors.family.brand, edge: colors.family.brandEdge, icon: colors.primaryForeground };
+                // Com dois ou mais liberados, o anel mostra os feitos entre eles
+                const ringed = (f.state === 'open' || f.state === 'caught_up') && f.released >= 2;
+                const ring = nodeSize * 0.78;
+                return (
+                  <Node
+                    key={`fich-${fi.index}`}
+                    point={fi.point}
+                    size={nodeSize}
+                    face={tone.face}
+                    edge={tone.edge}
+                    round
+                    label={`Fichamento da etapa ${fi.section.number}`}
+                    onPress={() => {
+                      setOpenGroupId(null);
+                      setOpenExam(null);
+                      setOpenFichamento(openFichamento === fi.index ? null : fi.index);
+                    }}
+                  >
+                    {ringed ? (
+                      <>
+                        <Svg width={ring} height={ring} viewBox="0 0 80 80" style={{ position: 'absolute', left: (nodeSize - ring) / 2, top: (nodeSize - ring) / 2 }}>
+                          <Circle cx="40" cy="40" r={RING_RADIUS} fill="none" strokeWidth={7} stroke={colors.family.brandEdge} />
+                          <Circle
+                            cx="40"
+                            cy="40"
+                            r={RING_RADIUS}
+                            fill="none"
+                            strokeWidth={7}
+                            strokeLinecap="round"
+                            stroke={colors.primaryForeground}
+                            strokeDasharray={RING_CIRCUMFERENCE}
+                            strokeDashoffset={RING_CIRCUMFERENCE * (1 - f.done / Math.max(1, f.released))}
+                            transform="rotate(-90 40 40)"
+                          />
+                        </Svg>
+                        <Text style={{ color: colors.primaryForeground, fontWeight: '800', fontSize: unit * 0.3 }}>
+                          {f.done}/{f.released}
+                        </Text>
+                      </>
+                    ) : f.state === 'complete' ? (
+                      <Check size={nodeSize * 0.4} color={tone.icon} strokeWidth={3.5} />
+                    ) : (
+                      <NotebookPen size={nodeSize * 0.4} color={tone.icon} strokeWidth={2.5} />
+                    )}
                   </Node>
                 );
               })}
@@ -429,6 +519,38 @@ export function TrailMapScreen() {
                         onPress={() => navigation.navigate('TrailChallenge', { key: group.challenge.key! })}
                       />
                     ) : null}
+                  </Popover>
+                ) : null,
+              )}
+
+              {trail.fichamentos.map((fi) =>
+                openFichamento === fi.index ? (
+                  <Popover key={`open-fich-${fi.index}`} top={fi.point.y + nodeSize / 2 + 18} onClose={() => setOpenFichamento(null)} padded>
+                    <Text style={[styles.examTitle, { color: isDark ? '#fff' : colors.gray[900] }]}>Fichamento</Text>
+                    <Text style={[styles.examText, { color: isDark ? colors.gray[400] : colors.gray[500] }]}>{fichamentoText(fi.fichamento)}</Text>
+                    {fi.fichamento.state !== 'locked' ? (
+                      <Text style={[styles.fichCount, { color: isDark ? colors.gray[300] : colors.gray[700] }]}>
+                        {fi.fichamento.done} de {fi.fichamento.total} feitos nesta etapa
+                      </Text>
+                    ) : null}
+                    {fi.fichamento.state === 'open' && fi.fichamento.next ? (
+                      <GameButton
+                        variant="main"
+                        size="lg"
+                        fullWidth
+                        style={{ marginTop: 16 }}
+                        onPress={() => {
+                          setOpenFichamento(null);
+                          navigation.navigate('TrailFichamento', { key: fi.fichamento.next!.key });
+                        }}
+                      >
+                        Fazer o fichamento
+                      </GameButton>
+                    ) : (
+                      <GameButton variant="white" size="lg" fullWidth disabled isDark={isDark} style={{ marginTop: 16 }}>
+                        {fi.fichamento.state === 'locked' ? 'Bloqueado' : fi.fichamento.state === 'complete' ? 'Etapa fichada' : 'Em dia'}
+                      </GameButton>
+                    )}
                   </Popover>
                 ) : null,
               )}
@@ -602,6 +724,7 @@ function Node({
   edge,
   label,
   onPress,
+  round = false,
   children,
 }: {
   point: Point;
@@ -610,9 +733,11 @@ function Node({
   edge: string;
   label: string;
   onPress?: () => void;
+  // A bolinha do fichamento é redonda
+  round?: boolean;
   children: React.ReactNode;
 }) {
-  const radius = size * 0.24;
+  const radius = round ? size / 2 : size * 0.24;
   return (
     <Pressable
       onPress={onPress}
@@ -737,6 +862,7 @@ const styles = StyleSheet.create({
   examTitle: { fontSize: 18, fontWeight: '800' },
   examText: { marginTop: 4, fontSize: 14, lineHeight: 21 },
   examBest: { marginTop: 8, fontSize: 14, fontWeight: '800', color: colors.green[600] },
+  fichCount: { marginTop: 8, fontSize: 14, fontWeight: '800' },
 
   more: { borderWidth: 2, borderRadius: 12, paddingVertical: 10, alignItems: 'center', marginVertical: 12 },
   moreText: { fontSize: 14, fontWeight: '800' },

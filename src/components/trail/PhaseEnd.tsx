@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { FileCheck, Target, Zap } from 'lucide-react-native';
+import { BatteryCharging, FileCheck, Target, Zap } from 'lucide-react-native';
 import type { DisciplineLevelUp } from '../../api/play';
 import { GameButton } from '../ui/GameButton';
 import { StarBadge } from '../ui/StarBadge';
@@ -52,6 +52,7 @@ export function PhaseEnd({
   xp,
   comboXp = 0,
   accuracy,
+  energy,
   premium,
   levelUp = null,
   onDone,
@@ -63,7 +64,10 @@ export function PhaseEnd({
   xp: number;
   // A parte do XP que veio do combo de quem assina (Plus), mostrada embaixo dos números
   comboXp?: number;
-  accuracy: number;
+  // Sem precisão (o fichamento não tem acerto e erro), a coluna some
+  accuracy?: number;
+  // A energia que o fim rende (o fichamento), numa coluna a mais
+  energy?: number;
   premium: boolean;
   // A estrela que a fase deu (chega com o fim da fase), se deu
   levelUp?: DisciplineLevelUp | null;
@@ -133,6 +137,7 @@ export function PhaseEnd({
           xp={xp}
           comboXp={comboXp}
           accuracy={accuracy}
+          energy={energy}
           onContinue={() => (levelUp ? highlightTo('achievement') : afterAchievement())}
         />
       ) : stage === 'achievement' && levelUp ? (
@@ -173,6 +178,7 @@ function ResultScene({
   xp,
   comboXp,
   accuracy,
+  energy,
   onContinue,
 }: {
   title: string;
@@ -181,7 +187,8 @@ function ResultScene({
   countLabel: string;
   xp: number;
   comboXp: number;
-  accuracy: number;
+  accuracy?: number;
+  energy?: number;
   onContinue: () => void;
 }) {
   const { isDark } = useAppearance();
@@ -193,7 +200,8 @@ function ResultScene({
   const xpColor = t.xpInk;
   const accuracyColor = isDark ? colors.family.brand : colors.family.brandEdge;
   const shownXp = useCountUp(xp, 700);
-  const shownAccuracy = useCountUp(accuracy, 800);
+  const shownAccuracy = useCountUp(accuracy ?? 0, 800);
+  const shownEnergy = useCountUp(energy ?? 0, 800);
 
   return (
     <View style={styles.resultWrap}>
@@ -218,8 +226,18 @@ function ResultScene({
         <Stat icon={<FileCheck size={20} color={green} />} value={String(count)} label={countLabel} color={green} muted={muted} />
         <View style={[styles.statDivider, { backgroundColor: border }]} />
         <Stat icon={<Zap size={20} color={xpColor} fill={xpColor} />} value={String(shownXp)} label="XP recebido" color={xpColor} muted={muted} />
-        <View style={[styles.statDivider, { backgroundColor: border }]} />
-        <Stat icon={<Target size={20} color={accuracyColor} />} value={`${shownAccuracy}%`} label="Precisão" color={accuracyColor} muted={muted} />
+        {energy !== undefined ? (
+          <>
+            <View style={[styles.statDivider, { backgroundColor: border }]} />
+            <Stat icon={<BatteryCharging size={20} color={accuracyColor} />} value={`+${shownEnergy}`} label="Energia" color={accuracyColor} muted={muted} />
+          </>
+        ) : null}
+        {accuracy !== undefined ? (
+          <>
+            <View style={[styles.statDivider, { backgroundColor: border }]} />
+            <Stat icon={<Target size={20} color={accuracyColor} />} value={`${shownAccuracy}%`} label="Precisão" color={accuracyColor} muted={muted} />
+          </>
+        ) : null}
       </View>
 
       {/* Quanto o combo rendeu a mais, para quem assina */}

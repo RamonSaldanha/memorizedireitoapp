@@ -96,6 +96,19 @@ export type TrailGroup = {
   challenge: TrailChallengeState;
 };
 
+/**
+ * A bolinha do fichamento da etapa: cada fase concluída que tem fichamento publicado o libera.
+ * locked: nenhum liberado · open: há o que fazer · caught_up: fez os liberados · complete: fez todos.
+ */
+export type TrailSectionFichamento = {
+  state: 'locked' | 'open' | 'caught_up' | 'complete';
+  total: number;
+  released: number;
+  done: number;
+  // O próximo a fazer (o mais antigo liberado, na ordem da trilha)
+  next: { key: string; group_number: number; phase_number: number } | null;
+};
+
 export type TrailSection = {
   number: number;
   legislation_title: string;
@@ -106,6 +119,8 @@ export type TrailSection = {
   is_current: boolean;
   groups: TrailGroup[];
   exam: TrailExamState;
+  // Nula quando a etapa não tem fichamento publicado; falta em servidores anteriores a ele
+  fichamento?: TrailSectionFichamento | null;
 };
 
 export type TrailMapResponse = {
@@ -210,6 +225,37 @@ export type CheckpointAnswerResponse = CheckpointStepResponse & EnergySpend & {
   legal_basis: string;
 };
 
+/* ===== Fichamento ===== */
+
+/** O fichamento aberto: o resumo curto de uma fase já concluída e as 2 anotações. */
+export type FichamentoResponse = {
+  fichamento: {
+    key: string;
+    title: string;
+    legislation_title: string;
+    section_number: number;
+    group_number: number;
+    phase_number: number;
+    summary_blocks: SummaryBlock[];
+    // Palavras do resumo que, usadas na anotação, aparecem como "Você usou"
+    theme_words: string[];
+  };
+  // As frases que cada anotação continua, o mínimo de palavras e o máximo de letras
+  notes: { prompts: string[]; min_words: number; max_chars: number };
+  xp: { reading: number; note: number };
+  energy: EnergyState;
+  // 1 por passo, cobrado no fim junto com o prêmio (que pode ter acabado hoje: 0)
+  energy_cost: number;
+  energy_reward: number;
+};
+
+export type FichamentoFinishResponse = {
+  xp_gained: number;
+  energy_gained: number;
+  discipline_level_up: DisciplineLevelUp | null;
+  user: { xp: number; energy: EnergyState };
+};
+
 /* ===== Dia da prova ===== */
 
 export type ExamQuestion = StudyQuestion & { uuid: string };
@@ -286,6 +332,11 @@ export const trailApi = {
     apiClient.post<CheckpointStepResponse>(`/trail/challenges/${key}/summary`, { material }),
   answer: (key: string, material: string, position: number, answer: string) =>
     apiClient.post<CheckpointAnswerResponse>(`/trail/challenges/${key}/answer`, { material, position, answer }),
+
+  fichamento: (key: string) => apiClient.get<FichamentoResponse>(`/trail/fichamentos/${key}`),
+  // Grava as 2 anotações de uma vez; anotação recusada volta 422 com `errors['notes.N']`
+  finishFichamento: (key: string, notes: string[]) =>
+    apiClient.post<FichamentoFinishResponse>(`/trail/fichamentos/${key}`, { notes }),
 
   exam: (key: string) => apiClient.get<ExamResponse>(`/trail/exams/${key}`),
   startExam: (key: string) => apiClient.post<ExamAttempt>(`/trail/exams/${key}/start`),

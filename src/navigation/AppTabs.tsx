@@ -12,6 +12,7 @@ import { TrailMapScreen } from '../screens/trail/TrailMapScreen';
 import { TrailPhaseScreen } from '../screens/trail/TrailPhaseScreen';
 import { TrailChallengeScreen } from '../screens/trail/TrailChallengeScreen';
 import { TrailExamScreen } from '../screens/trail/TrailExamScreen';
+import { TrailFichamentoScreen } from '../screens/trail/TrailFichamentoScreen';
 import { NoEnergyScreen } from '../screens/play/NoEnergyScreen';
 import { OfensivaScreen } from '../screens/OfensivaScreen';
 import { DisciplinesScreen } from '../screens/DisciplinesScreen';
@@ -25,13 +26,14 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 
 export type PlayStackParamList = {
   // O mapa de quadrados (o mesmo do beta da web) e os passos dele: a fase, o desafio do
-  // quadrado e o Dia da prova
+  // quadrado, o Dia da prova e o fichamento (a bolinha paralela de cada etapa)
   PlayMap: undefined;
   NoEnergy: undefined;
   Ofensiva: undefined;
   TrailPhase: { phaseId: number };
   TrailChallenge: { key: string };
   TrailExam: { key: string };
+  TrailFichamento: { key: string };
 };
 
 const PlayStack = createNativeStackNavigator<PlayStackParamList>();
@@ -45,6 +47,7 @@ function PlayStackNavigator() {
       <PlayStack.Screen name="TrailPhase" component={TrailPhaseScreen} />
       <PlayStack.Screen name="TrailChallenge" component={TrailChallengeScreen} />
       <PlayStack.Screen name="TrailExam" component={TrailExamScreen} />
+      <PlayStack.Screen name="TrailFichamento" component={TrailFichamentoScreen} />
     </PlayStack.Navigator>
   );
 }
