@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -134,6 +134,14 @@ function Fichamento({ data, onExit }: { data: FichamentoResponse; onExit: () => 
   const [noteSaved, setNoteSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<TextInput>(null);
+  // Onde a folha está na rolagem: quando o teclado abre, a tela rola até ela
+  const sheetY = useRef(0);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      scrollRef.current?.scrollTo({ y: Math.max(0, sheetY.current - 24), animated: true });
+    });
+    return () => shown.remove();
+  }, []);
   const note = written[noteIndex] ?? '';
   const count = words(note);
   const isLastNote = noteIndex === prompts.length - 1;
@@ -253,122 +261,130 @@ function Fichamento({ data, onExit }: { data: FichamentoResponse; onExit: () => 
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
       <TrailTopBar progress={(stepsDone / (1 + prompts.length)) * 100} onExit={exit} right={<EnergyPill energy={energy} />} caption={caption} />
 
-      <View style={styles.flex}>
-        <ScrollView
-          ref={scrollRef}
-          style={styles.flex}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          onLayout={(e) => {
-            viewport.current = e.nativeEvent.layout.height;
-          }}
-          onScroll={(e) => {
-            scrollY.current = e.nativeEvent.contentOffset.y;
-          }}
-          scrollEventThrottle={64}
-        >
-          <Text style={[styles.kicker, { color: t.brandSoftInk }]}>FICHAMENTO</Text>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.flex}>
+          <ScrollView
+            ref={scrollRef}
+            style={styles.flex}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            onLayout={(e) => {
+              viewport.current = e.nativeEvent.layout.height;
+            }}
+            onScroll={(e) => {
+              scrollY.current = e.nativeEvent.contentOffset.y;
+            }}
+            scrollEventThrottle={64}
+          >
+            <Text style={[styles.kicker, { color: t.brandSoftInk }]}>FICHAMENTO</Text>
 
-          {stage === 'summary' ? (
-            <>
-              <Text style={[styles.title, { color: strong }]}>{fichamento.title}</Text>
-              <View
-                style={styles.summary}
-                onLayout={(e) => {
-                  summaryY.current = e.nativeEvent.layout.y;
-                }}
-              >
-                <GuidedSummary reading={reading} />
-                <GameButton variant="main" size="lg" fullWidth disabled={!summaryRead || summaryConfirmed} onPress={confirmSummary} style={{ marginTop: 32 }}>
-                  Concluir
-                </GameButton>
-                {!summaryRead ? (
-                  <Text style={[styles.hint, { color: muted }]}>
-                    {reading.coverage > 0
-                      ? `Leitura em ${Math.round(reading.coverage * 100)}%. Rolar ou pular trechos não conta: a leitura guiada precisa passar pelo texto.`
-                      : 'Toque em iniciar e acompanhe a leitura guiada até o fim para concluir.'}
+            {stage === 'summary' ? (
+              <>
+                <Text style={[styles.title, { color: strong }]}>{fichamento.title}</Text>
+                <View
+                  style={styles.summary}
+                  onLayout={(e) => {
+                    summaryY.current = e.nativeEvent.layout.y;
+                  }}
+                >
+                  <GuidedSummary reading={reading} />
+                  <GameButton variant="main" size="lg" fullWidth disabled={!summaryRead || summaryConfirmed} onPress={confirmSummary} style={{ marginTop: 32 }}>
+                    Concluir
+                  </GameButton>
+                  {!summaryRead ? (
+                    <Text style={[styles.hint, { color: muted }]}>
+                      {reading.coverage > 0
+                        ? `Leitura em ${Math.round(reading.coverage * 100)}%. Rolar ou pular trechos não conta: a leitura guiada precisa passar pelo texto.`
+                        : 'Toque em iniciar e acompanhe a leitura guiada até o fim para concluir.'}
+                    </Text>
+                  ) : null}
+                </View>
+              </>
+            ) : (
+              <>
+                <Text style={[styles.title, { color: strong }]}>Agora, com as suas palavras</Text>
+                <Text style={[styles.subtitle, { color: muted }]}>Continue a frase com pelo menos {notes.min_words} palavras.</Text>
+
+                {/* A primeira anotação, já feita */}
+                {noteIndex > 0 ? (
+                  <Text style={[styles.previous, { color: muted }]}>
+                    {prompts[0]} {written[0]}
                   </Text>
                 ) : null}
-              </View>
-            </>
-          ) : (
-            <>
-              <Text style={[styles.title, { color: strong }]}>Agora, com as suas palavras</Text>
-              <Text style={[styles.subtitle, { color: muted }]}>Continue a frase com pelo menos {notes.min_words} palavras.</Text>
 
-              {/* A primeira anotação, já feita */}
-              {noteIndex > 0 ? (
-                <Text style={[styles.previous, { color: muted }]}>
-                  {prompts[0]} {written[0]}
-                </Text>
-              ) : null}
-
-              {/* A folha pautada: a frase começa na primeira linha e a pessoa continua */}
-              <View style={[styles.page, { height: PAGE_LINES * LINE }]}>
-                <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                  <View style={[styles.margin, { backgroundColor: margin }]} />
-                  {Array.from({ length: PAGE_LINES }, (_, n) => (
-                    <View key={n} style={[styles.rule, { top: (n + 1) * LINE - 1, backgroundColor: rule }]} />
-                  ))}
+                {/* A folha pautada: a frase começa na primeira linha e a pessoa continua */}
+                <View
+                  style={[styles.page, { height: PAGE_LINES * LINE }]}
+                  onLayout={(e) => {
+                    sheetY.current = e.nativeEvent.layout.y;
+                  }}
+                >
+                  <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                    <View style={[styles.margin, { backgroundColor: margin }]} />
+                    {Array.from({ length: PAGE_LINES }, (_, n) => (
+                      <View key={n} style={[styles.rule, { top: (n + 1) * LINE - 1, backgroundColor: rule }]} />
+                    ))}
+                  </View>
+                  <Text style={[styles.prompt, { color: strong }]} numberOfLines={1}>
+                    {prompts[noteIndex]}
+                  </Text>
+                  <TextInput
+                    key={noteIndex}
+                    ref={inputRef}
+                    value={note}
+                    onChangeText={setNote}
+                    editable={!noteSaved}
+                    multiline
+                    maxLength={notes.max_chars}
+                    placeholder="escreva aqui..."
+                    placeholderTextColor={colors.gray[400]}
+                    accessibilityLabel={prompts[noteIndex]}
+                    autoFocus={noteIndex > 0}
+                    style={[styles.input, { color: strong, height: (PAGE_LINES - 1) * LINE }]}
+                    textAlignVertical="top"
+                    selectionColor={colors.blue[500]}
+                  />
                 </View>
-                <Text style={[styles.prompt, { color: strong }]} numberOfLines={1}>
-                  {prompts[noteIndex]}
+                <Text style={[styles.meter, { color: count >= notes.min_words ? colors.green[600] : muted }]}>
+                  {count < notes.min_words ? `${count} de ${notes.min_words} palavras` : `${count} palavras. Pode anotar.`}
                 </Text>
-                <TextInput
-                  key={noteIndex}
-                  ref={inputRef}
-                  value={note}
-                  onChangeText={setNote}
-                  editable={!noteSaved}
-                  multiline
-                  maxLength={notes.max_chars}
-                  placeholder="escreva aqui..."
-                  placeholderTextColor={colors.gray[400]}
-                  accessibilityLabel={prompts[noteIndex]}
-                  autoFocus={noteIndex > 0}
-                  style={[styles.input, { color: strong, height: (PAGE_LINES - 1) * LINE }]}
-                  textAlignVertical="top"
-                  selectionColor={colors.blue[500]}
-                />
-              </View>
-              <Text style={[styles.meter, { color: count >= notes.min_words ? colors.green[600] : muted }]}>
-                {count < notes.min_words ? `${count} de ${notes.min_words} palavras` : `${count} palavras. Pode anotar.`}
-              </Text>
 
-              {error && !noteSaved ? <Text style={styles.error}>{error}</Text> : null}
-            </>
-          )}
-        </ScrollView>
+                {error && !noteSaved ? <Text style={styles.error}>{error}</Text> : null}
+              </>
+            )}
+          </ScrollView>
 
-        {stage === 'summary' && !summaryConfirmed ? <ReadingPanel reading={reading} /> : null}
-      </View>
-
-      {stage === 'summary' && summaryConfirmed ? <ResultBar correct title="Resumo lido!" onContinue={() => setStage('notes')} /> : null}
-
-      {stage === 'notes' && !noteSaved ? (
-        <View style={[styles.footer, { borderTopColor: isDark ? colors.gray[800] : colors.gray[100], paddingBottom: Math.max(insets.bottom, 8) + 12 }]}>
-          <GameButton variant="main" size="lg" fullWidth disabled={note.trim().length === 0} onPress={saveNote}>
-            Anotar
-          </GameButton>
+          {stage === 'summary' && !summaryConfirmed ? <ReadingPanel reading={reading} /> : null}
         </View>
-      ) : null}
 
-      {stage === 'notes' && noteSaved ? (
-        <ResultBar
-          key={noteIndex}
-          correct
-          title={isLastNote ? 'Fichamento feito!' : `Anotação ${noteIndex + 1} de ${prompts.length} guardada`}
-          buttonLabel={isLastNote ? (saving ? 'Guardando...' : 'Concluir o fichamento') : 'Próxima anotação'}
-          onContinue={nextNote}
-        >
-          {live.themeWords.length > 0 ? <ResultText correct>Você usou: {live.themeWords.join(', ')}.</ResultText> : null}
-          {isLastNote && error ? (
-            <ResultText correct bold>
-              {error}
-            </ResultText>
-          ) : null}
-        </ResultBar>
-      ) : null}
+        {stage === 'summary' && summaryConfirmed ? <ResultBar correct title="Resumo lido!" onContinue={() => setStage('notes')} /> : null}
+
+        {stage === 'notes' && !noteSaved ? (
+          <View style={[styles.footer, { borderTopColor: isDark ? colors.gray[800] : colors.gray[100], paddingBottom: Math.max(insets.bottom, 8) + 12 }]}>
+            <GameButton variant="main" size="lg" fullWidth disabled={note.trim().length === 0} onPress={saveNote}>
+              Anotar
+            </GameButton>
+          </View>
+        ) : null}
+
+        {stage === 'notes' && noteSaved ? (
+          <ResultBar
+            key={noteIndex}
+            correct
+            title={isLastNote ? 'Fichamento feito!' : `Anotação ${noteIndex + 1} de ${prompts.length} guardada`}
+            buttonLabel={isLastNote ? (saving ? 'Guardando...' : 'Concluir o fichamento') : 'Próxima anotação'}
+            onContinue={nextNote}
+          >
+            {live.themeWords.length > 0 ? <ResultText correct>Você usou: {live.themeWords.join(', ')}.</ResultText> : null}
+            {isLastNote && error ? (
+              <ResultText correct bold>
+                {error}
+              </ResultText>
+            ) : null}
+          </ResultBar>
+        ) : null}
+
+      </KeyboardAvoidingView>
 
       <ConfirmSheet
         visible={confirmExit}
