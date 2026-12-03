@@ -428,7 +428,8 @@ export function GuidedSummary({ reading }: { reading: GuidedReading }) {
           );
         case 'quote':
           return (
-            <View key={item.key} style={[styles.quote, { borderLeftColor: isDark ? colors.purple[700] : colors.purple[300], backgroundColor: isDark ? colors.gray[900] : colors.gray[50] }]}>
+            // O caso em azul, como no site (StudySummary.vue)
+            <View key={item.key} style={[styles.quote, { borderLeftColor: isDark ? colors.blue[500] : colors.blue[400], backgroundColor: isDark ? 'rgba(23, 37, 84, 0.4)' : colors.blue[50] }]}>
               {render(item.children)}
             </View>
           );

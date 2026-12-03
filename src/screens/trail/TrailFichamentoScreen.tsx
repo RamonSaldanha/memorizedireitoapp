@@ -136,11 +136,21 @@ function Fichamento({ data, onExit }: { data: FichamentoResponse; onExit: () => 
   const inputRef = useRef<TextInput>(null);
   // Onde a folha está na rolagem: quando o teclado abre, a tela rola até ela
   const sheetY = useRef(0);
+  // No Android, com o app desenhado até a borda (edgeToEdgeEnabled), a janela não encolhe com o
+  // teclado e o KeyboardAvoidingView não age: a tela ganha embaixo a altura do teclado, para a
+  // folha e o "Anotar" ficarem acima dele e a rolagem alcançar tudo.
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   useEffect(() => {
-    const shown = Keyboard.addListener('keyboardDidShow', () => {
-      scrollRef.current?.scrollTo({ y: Math.max(0, sheetY.current - 24), animated: true });
+    const shown = Keyboard.addListener('keyboardDidShow', (e) => {
+      if (Platform.OS === 'android') setKeyboardHeight(e.endCoordinates.height);
+      // Espera a tela encolher antes de rolar
+      setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, sheetY.current - 24), animated: true }), 80);
     });
-    return () => shown.remove();
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
   }, []);
   const note = written[noteIndex] ?? '';
   const count = words(note);
@@ -261,7 +271,7 @@ function Fichamento({ data, onExit }: { data: FichamentoResponse; onExit: () => 
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
       <TrailTopBar progress={(stepsDone / (1 + prompts.length)) * 100} onExit={exit} right={<EnergyPill energy={energy} />} caption={caption} />
 
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={[styles.flex, keyboardHeight > 0 && { paddingBottom: keyboardHeight }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.flex}>
           <ScrollView
             ref={scrollRef}
@@ -304,13 +314,6 @@ function Fichamento({ data, onExit }: { data: FichamentoResponse; onExit: () => 
               <>
                 <Text style={[styles.title, { color: strong }]}>Agora, com as suas palavras</Text>
                 <Text style={[styles.subtitle, { color: muted }]}>Continue a frase com pelo menos {notes.min_words} palavras.</Text>
-
-                {/* A primeira anotação, já feita */}
-                {noteIndex > 0 ? (
-                  <Text style={[styles.previous, { color: muted }]}>
-                    {prompts[0]} {written[0]}
-                  </Text>
-                ) : null}
 
                 {/* A folha pautada: a frase começa na primeira linha e a pessoa continua */}
                 <View
@@ -416,7 +419,6 @@ const styles = StyleSheet.create({
   subtitle: { marginTop: 4, fontSize: 14 },
   summary: { marginTop: 20 },
   hint: { marginTop: 12, fontSize: 14, textAlign: 'center', lineHeight: 20 },
-  previous: { marginTop: 16, fontSize: 15, lineHeight: 23 },
   page: { marginTop: 24, width: '100%', maxWidth: 352, paddingLeft: 20 },
   margin: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 2 },
   rule: { position: 'absolute', left: 8, right: 0, height: 1 },
